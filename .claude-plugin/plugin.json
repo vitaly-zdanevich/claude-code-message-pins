@@ -1,0 +1,9 @@
+{
+  "name": "pins",
+  "version": "0.1.0",
+  "description": "Pins a question with its answer: /pin saves it, /pins lists the pins of all sessions and switches to one",
+  "author": { "name": "Vitaly Zdanevich", "url": "https://github.com/vitaly-zdanevich" },
+  "repository": "https://github.com/vitaly-zdanevich/claude-code-message-pins",
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

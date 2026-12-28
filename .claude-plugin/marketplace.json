@@ -1,0 +1,5 @@
+{
+  "name": "claude-code-message-pins",
+  "owner": { "name": "Vitaly Zdanevich" },
+  "plugins": [{ "name": "pins", "source": "./" }]
+}
