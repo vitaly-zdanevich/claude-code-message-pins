@@ -13,8 +13,10 @@ const rows = atom({ plugin: 'pins', key: 'rows' } as const, [], { shape: 'rows-1
 const opened = atom({ plugin: 'pins', key: 'opened' } as const, null, { shape: 'opened-1' })
 const page = atom({ plugin: 'pins', key: 'page' } as const, 0, { shape: 'page-1' })
 const notice = atom({ plugin: 'pins', key: 'notice' } as const, '', { shape: 'notice-1' })
+const answers = atom({ plugin: 'pins', key: 'answers' } as const, [], { shape: 'answers-1' })
+const pinned = atom({ plugin: 'pins', key: 'pinned' } as const, [], { shape: 'pinned-2' })
 
-type Exchange = { question: string; answer: string; rowId?: string }
+type Exchange = { question: string; answer: string; rowId?: string; answerId?: string }
 
 // User rows that the engine or a skill wrote, not the person.
 const NOT_A_PROMPT =
@@ -50,6 +52,7 @@ const exchangesOf = (messages: readonly SessionMessage[]): Exchange[] => {
       current.answer = isAfterTool || current.answer === ''
         ? message.text
         : `${current.answer}\n\n${message.text}`
+      current.answerId = message.uuid
       isAfterTool = false
     }
     if (message.toolUses.length > 0) isAfterTool = true
@@ -90,8 +93,62 @@ const refresh = async ($: EngineInterface): Promise<PinRow[]> => {
     .sort((a, b) => b.createdAt - a.createdAt)
     .map(({ id, title, createdAt, sessionId, cwd }) => ({ id, title, createdAt, sessionId, cwd }))
   await update($, rows, () => list)
+  await update($, pinned, () => pins.flatMap(pin => pin?.answerId ?? []))
 
   return list
+}
+
+/** Finds the rows that end an answer: those get the button. */
+const markAnswers = async ($: EngineInterface): Promise<void> => {
+  const messages = await $.session.messages({ last: 4096 })
+  if ('deny' in messages) return
+  const ids = exchangesOf(messages).flatMap(one => one.answerId ?? [])
+  await update($, answers, () => ids)
+}
+
+const savePin = async ($: EngineInterface, exchange: Exchange, title = ''): Promise<Pin> => {
+  const createdAt = await $.clock.now()
+  const pin: Pin = {
+    id: `${createdAt}-${Math.random().toString(36).slice(2, 8)}`,
+    title: oneLine(title === '' ? exchange.question : title, 200),
+    question: cut(exchange.question, MAX_QUESTION),
+    answer: cut(exchange.answer, MAX_ANSWER),
+    createdAt,
+    sessionId: await $.session.id(),
+    cwd: await $.session.root(),
+    rowId: exchange.rowId,
+    answerId: exchange.answerId,
+  }
+  await $.store.set(KEY_PREFIX + pin.id, pin)
+  await refresh($)
+
+  return pin
+}
+
+/** Removes every pin of the answer: /pin can pin one twice. Answers whether it had any. */
+const unpin = async ($: EngineInterface, answerId: string): Promise<boolean> => {
+  const keys = (await $.store.keys()).filter(key => key.startsWith(KEY_PREFIX))
+  const pins = await Promise.all(keys.map(key => $.store.get(key) as Promise<Pin | undefined>))
+  const ids = pins.flatMap(pin => (pin?.answerId === answerId ? [pin.id] : []))
+  if (ids.length === 0) return false
+
+  await Promise.all(ids.map(id => $.store.delete(KEY_PREFIX + id)))
+  await update($, opened, pin => (pin !== null && ids.includes(pin.id) ? null : pin))
+  await refresh($)
+
+  return true
+}
+
+/** The button under an answer: the first click pins it, the second one unpins it. */
+const togglePin = async ($: EngineInterface, answerId: string): Promise<void> => {
+  if (await unpin($, answerId)) return
+
+  const messages = await $.session.messages({ last: 4096 })
+  const exchange = 'deny' in messages
+    ? undefined
+    : exchangesOf(messages).find(one => one.answerId === answerId)
+  if (exchange === undefined) return void $.ui.toast('Not pinned: this answer is no longer in the conversation')
+  await savePin($, exchange)
 }
 
 const openPin = async ($: EngineInterface, id: string): Promise<void> => {
@@ -129,6 +186,7 @@ const switchTo = async ($: EngineInterface, pin: Pin, isScrollable: boolean): Pr
 
     // The swap clears $.state: without this, the pane would say that there are no pins.
     await refresh($)
+    await markAnswers($)
     await update($, opened, () => pin)
 
     // Inline, the pane would cover the end of the conversation just switched to.
@@ -155,8 +213,48 @@ export const register: Register = on => {
       argumentHint: '[text to find]',
       immediate: true,
     })
+    await refresh($)
+    await markAnswers($)
 
     return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+    await markAnswers($)
+
+    return result
+  })
+
+  // A resume, a clear and a rewind change the rows, and a swap clears $.state.
+  on('session.load', async ($, e, next) => {
+    const result = await next(e)
+    if (result.skip === undefined) {
+      // The swap is done: a failure here may only cost the buttons.
+      await refresh($).then(() => markAnswers($)).catch(() => undefined)
+    }
+
+    return result
+  })
+
+  // Only the fullscreen layout gets the clicks: elsewhere the button would be dead text.
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    if (e.viewport?.isFullscreen !== true || e.props.isSummary) return next(e)
+    if (!(await read($, answers)).includes(e.requestId)) return next(e)
+
+    const { Box, Button } = $.ui.resolve(e)
+    const isPinned = (await read($, pinned)).includes(e.requestId)
+
+    return (
+      <Box flexDirection="column">
+        {await next(e)}
+        <Box paddingLeft={2}>
+          <Button key="pin" plain dimColor={!isPinned} onPress={() => togglePin($, e.requestId)}>
+            {isPinned ? '📌 Pinned' : '📌 Pin'}
+          </Button>
+        </Box>
+      </Box>
+    )
   })
 
   on('command.run', { command: 'pin' }, async ($, e) => {
@@ -173,19 +271,7 @@ export const register: Register = on => {
       }
     }
 
-    const createdAt = await $.clock.now()
-    const pin: Pin = {
-      id: `${createdAt}-${Math.random().toString(36).slice(2, 8)}`,
-      title: oneLine(title === '' ? exchange.question : title, 200),
-      question: cut(exchange.question, MAX_QUESTION),
-      answer: cut(exchange.answer, MAX_ANSWER),
-      createdAt,
-      sessionId: await $.session.id(),
-      cwd: await $.session.root(),
-      rowId: exchange.rowId,
-    }
-    await $.store.set(KEY_PREFIX + pin.id, pin)
-    await refresh($)
+    const pin = await savePin($, exchange, title)
 
     return { text: `📌 Pinned: ${oneLine(pin.title, 100)}`, isTextDisplayOnly: true }
   })

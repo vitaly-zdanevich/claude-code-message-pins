@@ -22,6 +22,10 @@ In the list, `1`-`9` opens a pin. In an open pin:
 | `b` | goes back to the list |
 | Esc | closes the pane |
 
+## Mouse
+
+In the fullscreen layout (`/tui fullscreen`), every finished answer has a `📌 Pin` button under it. A click pins the answer with its question. The button then says `📌 Pinned`, and a second click unpins it. To read a pin, open it from `/pins`.
+
 ## Install
 
 At the prompt of a Claude Code terminal session:
@@ -40,9 +44,10 @@ Made and tested with Claude Code 2.1.358 on Linux.
 
 ## Limits
 
-- Scrolling to the question works only in the fullscreen layout. In the default one, the pane shows the saved text.
+- Scrolling to the question and the `📌 Pin` button work only in the fullscreen layout. In the default one, the pane shows the saved text.
+- There is no right-click menu: Claude Code passes right clicks to mods only in its desktop app.
 - Switching works only between the sessions of one project. For a pin of another project, the pane shows the `claude --resume` command to run.
-- `/pin` sees only the questions asked since the last compaction. Pins made before it keep their text.
+- `/pin` and the button see only the questions asked since the last compaction. Pins made before it keep their text.
 - An answer longer than 60,000 characters is cut.
 
 ## Privacy

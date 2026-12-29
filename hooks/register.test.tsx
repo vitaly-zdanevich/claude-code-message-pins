@@ -86,3 +86,44 @@ test('a pin of another session asks to load it, and says why when it cannot', as
   expect(await ui.find({ type: 'Text', text: /a hook said no/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('the button under an answer pins it, then unpins it', async ($, on) => {
+  engine(on, () => 's1')
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }))
+  await $.session.start({ cwd: '/home/me/project', surface: 'terminal', isInteractive: true })
+
+  const mount = (requestId: string, isFullscreen: boolean) => $.ui.mount({
+    plugin: 'pins',
+    surface: 'terminal',
+    component: 'AssistantMessage',
+    requestId,
+    viewport: { columns: 120, rows: 40, isFullscreen },
+    props: { text: 'x', isFirstOfReply: true },
+  })
+
+  // A progress note before a tool call is not an answer, and the default layout has no clicks.
+  const note = await mount('a2', true)
+  expect(await note.find({ type: 'Button' })).toBe(undefined)
+  await note.unmount()
+  const inline = await mount('a1', false)
+  expect(await inline.find({ type: 'Button' })).toBe(undefined)
+  await inline.unmount()
+
+  const ui = await mount('a1', true)
+  await ui.press({ key: 'pin' })
+  expect(await ui.find({ type: 'Button', text: /Pinned/ })).toBeDefined()
+
+  // The same answer pinned once more by the command, and another one: the click removes both of the first.
+  await $.command.run({ command: 'pin', args: '2 Twice', origin, presentation })
+  await $.command.run({ command: 'pin', args: 'Other', origin, presentation })
+  await ui.press({ key: 'pin' })
+  expect(await ui.find({ type: 'Button', text: /Pinned/ })).toBe(undefined)
+  await ui.unmount()
+
+  await $.command.run({ command: 'pins', args: '', origin, presentation })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Button', text: /First question|Twice/ })).toBe(undefined)
+  expect(await pane.find({ type: 'Button', text: /Other/ })).toBeDefined()
+  await pane.unmount()
+})
