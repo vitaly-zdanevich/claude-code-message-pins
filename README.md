@@ -24,7 +24,7 @@ In the list, `1`-`9` opens a pin. In an open pin:
 
 ## Mouse
 
-In the fullscreen layout (`/tui fullscreen`), every finished answer has a `📌 Pin` button under it. A click pins the answer with its question. The button then says `📌 Pinned`, and a second click unpins it. To read a pin, open it from `/pins`.
+In the fullscreen layout (`/tui fullscreen`), every finished answer has a `📌 Pin` button under it, at the right edge. A click pins the answer with its question. The button then says `📌 Pinned`, and a second click unpins it. To read a pin, open it from `/pins`.
 
 ## Install
 

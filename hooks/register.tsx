@@ -248,7 +248,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {await next(e)}
-        <Box paddingLeft={2}>
+        <Box justifyContent="flex-end" paddingRight={2}>
           <Button key="pin" plain dimColor={!isPinned} onPress={() => togglePin($, e.requestId)}>
             {isPinned ? '📌 Pinned' : '📌 Pin'}
           </Button>
